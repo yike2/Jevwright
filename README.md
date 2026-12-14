@@ -136,7 +136,7 @@ The E2E setup and conventions are in [docs/tech/e2e.md](docs/tech/e2e.md); the f
 
 ## Deployment and CI/CD
 
-Production runs on one VPS with Docker Compose: PostgreSQL, the backend, a browser container, the frontend, the Demo App, and Caddy for HTTPS. [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is a multi-stage pipeline:
+Production runs on one VPS with Docker Compose: PostgreSQL, the backend, a browser container, the frontend, the Demo App, and Caddy, behind the server's edge proxy for HTTPS. [`.github/workflows/ci.yml`](.github/workflows/ci.yml) is a multi-stage pipeline:
 
 1. **Checks** on every push and PR: typecheck, lint and format, unit tests, integration tests (with a PostgreSQL service), and a `pnpm audit` security scan.
 2. **Frontend build**.

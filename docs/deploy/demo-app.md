@@ -76,7 +76,7 @@ The Quick Start project of every new account has both already, with `BASE` from 
 
 - **Update**: `cd /opt/jevwright && git pull`. Caddy serves the files straight from the checkout, so changes are live at once, without a restart.
 - **Stop**: `docker stop jevwright-demo`; start again with `docker start jevwright-demo`.
-- **Move to the whole platform** on the same server: the platform's Caddy serves the Demo App too and needs ports 80 and 443, so remove this container first with `docker rm -f jevwright-demo`, then follow `docs/deploy/backend-prod.md` with the same `DEMO_DOMAIN`.
+- **Move to the whole platform** on the same server: the platform serves the Demo App too, behind the server's edge proxy, which needs ports 80 and 443 (`docs/deploy/backend-prod.md` 4.1), so remove this container first with `docker rm -f jevwright-demo`, then follow `docs/deploy/backend-prod.md` with the same `DEMO_DOMAIN`.
 
 ## 6. Preview it locally
 
@@ -97,7 +97,7 @@ It is at `http://127.0.0.1:8080`. A local backend reaches it only in dev mode (`
 
 | Symptom | Check |
 | ------- | ----- |
-| `docker run` fails with `port is already allocated` | Another web server uses port 80 or 443, such as the platform's own Caddy, which already serves the Demo App |
+| `docker run` fails with `port is already allocated` | Another web server uses port 80 or 443, such as the server's edge proxy, through which the platform already serves the Demo App |
 | No certificate, or the browser warns | `docker logs jevwright-demo`: the DNS record must point to this server, and ports 80 and 443 must be open |
 | A blank page | The paths in the `-v` options must point to the checkout; run the command from `/opt/jevwright` |
 | `toomanyrequests` while pulling | Docker Hub's pull limit; wait, or `docker login` with a free account |

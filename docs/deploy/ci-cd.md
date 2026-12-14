@@ -111,7 +111,7 @@ Any branch pushed to this repository can use these secrets, so only collaborator
 On the server:
 
 1. Create the shared network: `docker network create jevwright-edge`.
-2. Add the preview domains to production's `.env`; the next production deployment recreates Caddy with them:
+2. Add the preview domains to production's `.env`, and to the server's edge proxy (`backend-prod.md` 4.1); the next production deployment recreates Caddy with them:
 
    ```sh
    PREVIEW_APP_DOMAIN=preview.example.com

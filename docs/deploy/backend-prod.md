@@ -1,18 +1,18 @@
 # Deploying the Backend to a Server
 
-This guide takes a fresh VPS to a running Jevwright backend for production at `https://<API_DOMAIN>`, with the benchmark Demo App at `https://<DEMO_DOMAIN>`. It uses the repository's `compose.yaml`, `Caddyfile`, and the two Dockerfiles in `src/app/backend/`; `docs/tech/backend.md` 1.6 and 1.9 explain why they look the way they do.
+This guide takes a fresh VPS to a running Jevwright backend for production at `https://<API_DOMAIN>`, with the benchmark Demo App at `https://<DEMO_DOMAIN>`. It uses the repository's `compose.yaml`, `Caddyfile`, and the two Dockerfiles in `src/app/backend/`, behind the server's edge proxy for HTTPS (4.1); `docs/tech/backend.md` 1.6 and 1.9 explain why they look the way they do.
 
 ## What runs
 
 | Service | What it does | Reachable from |
 | ------- | ------------ | -------------- |
-| `caddy` | HTTPS for `API_DOMAIN`, `APP_DOMAIN`, `DEMO_DOMAIN`, and the preview domains, with automatic certificates; proxies the API to the backend, WebSockets included, and the app to the frontend, and serves the Demo App's static files | The internet, ports 80 and 443 |
+| `caddy` | Routes `API_DOMAIN`, `APP_DOMAIN`, `DEMO_DOMAIN`, and the preview domains over plain HTTP on port 80: proxies the API to the backend, WebSockets included, and the app to the frontend, and serves the Demo App's static files | The server's edge proxy, over the Docker network `vps-edge` as `jevwright-caddy`; no port is published |
 | `backend` | REST API, Run Queue, Live Progress; runs database migrations at start | `caddy` only |
 | `frontend` | The Next.js app (`frontend-prod.md`) | `caddy` only |
 | `browser` | The Chromium that Runs drive. Its firewall refuses every connection to a private address, so a user's test cannot reach Postgres, the backend, or the host | `backend` only |
 | `postgres` | The database | `backend` only; no port is published |
 
-Data lives in Docker volumes: `postgres-data` (the database), `runs` (screenshots, traces, reports), and `caddy-data` (certificates).
+Data lives in Docker volumes: `postgres-data` (the database), `runs` (screenshots, traces, reports), and `caddy-data` (Caddy's own state). Ports 80 and 443 and the certificates belong to the server's edge proxy (4.1), which can serve other sites on the same server too.
 
 ## 1. Prepare the server
 
@@ -21,7 +21,7 @@ You need:
 - A VPS with Ubuntu 24.04, at least 2 CPUs and 4 GB of memory, and root or sudo access.
 - A domain for the API, such as `api.example.com`, one for the frontend, such as `app.example.com`, one for the Demo App, such as `demo.example.com`, and two for the PR preview environment, such as `preview.example.com` and `preview-api.example.com` (`ci-cd.md` 4). Without domains, sslip.io names work, e.g. `api.<IP>.sslip.io`.
 
-At your DNS provider, add an `A` record for each domain, all pointing to the VPS's public IPv4 address (and `AAAA` records if the VPS has IPv6). Caddy cannot get a certificate for a domain until its record resolves.
+At your DNS provider, add an `A` record for each domain, all pointing to the VPS's public IPv4 address (and `AAAA` records if the VPS has IPv6). The edge proxy cannot get a certificate for a domain until its record resolves.
 
 Open SSH, HTTP, and HTTPS in the host firewall:
 
@@ -83,6 +83,7 @@ Leave `DATABASE_URL`, `RUNS_DIR`, `PORT`, `HOST`, `BROWSER_ENDPOINT`, and `DEMO_
 
 ```sh
 docker network create jevwright-edge   # once; Caddy reaches the preview environment through it
+docker network create vps-edge         # once; the edge proxy (4.1) reaches Caddy through it
 for service in browser backend frontend; do docker compose build "$service"; done   # one image at a time to stay within memory
 docker compose up -d
 docker compose ps
@@ -90,6 +91,28 @@ docker compose logs -f backend   # Ctrl+C to stop following
 ```
 
 The first build downloads the Playwright image and takes a few minutes. When it is done, `backend` logs `All migrations have been successfully applied` and `Backend on http://0.0.0.0:4000/api/v1`, and `browser` logs `Listening on ws://0.0.0.0:3000/`.
+
+### 4.1 The edge proxy
+
+Caddy publishes no port. A separate reverse proxy on the server, the edge proxy, owns ports 80 and 443 (TCP and UDP) and every certificate, and forwards each domain to Caddy. It must:
+
+- get certificates for `API_DOMAIN`, `APP_DOMAIN`, `DEMO_DOMAIN`, `PREVIEW_APP_DOMAIN` and `PREVIEW_API_DOMAIN`, and redirect HTTP to HTTPS;
+- forward each of them to `jevwright-caddy:80` on the network `vps-edge`, keeping the `Host` header and passing WebSocket upgrades;
+- write no access log, since Run File and Live Progress URLs carry the login token as `?token=`.
+
+Caddy trusts the `X-Forwarded-*` headers of private addresses only (`Caddyfile`), so the backend and frontend still see `https`. If the server has no edge proxy yet, this one is enough, in its own folder:
+
+```sh
+cat > Caddyfile <<'EOF'
+api.example.com, app.example.com, demo.example.com, preview.example.com, preview-api.example.com {
+	reverse_proxy jevwright-caddy:80
+}
+EOF
+docker run -d --name edge --restart unless-stopped --network vps-edge \
+  -p 80:80 -p 443:443 -p 443:443/udp \
+  -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" -v edge-data:/data \
+  caddy:2.11.2-alpine
+```
 
 ## 5. Check it
 
@@ -172,7 +195,8 @@ The `runs` volume holds every Run's screenshots and traces. They are never delet
 | Symptom | Check |
 | ------- | ----- |
 | `browser` restarts in a loop, or Runs fail with an infrastructure error | `docker compose logs browser`. An `iptables` error means the host does not allow `NET_ADMIN` or nf_tables (step 2); the container stops instead of running without its firewall |
-| Caddy has no certificate | `docker compose logs caddy`. Each domain's DNS record must point to this server, and ports 80 and 443 must be open |
+| A domain has no certificate | The edge proxy's log. Each domain's DNS record must point to this server, ports 80 and 443 must be open, and the edge proxy must list the domain (4.1) |
+| Every domain answers `502` | The edge proxy cannot reach Caddy: `docker network inspect vps-edge` must list `jevwright-caddy-1`; run `docker compose up -d caddy` after creating the network |
 | A Run of a Demo App test fails at its first step with `net::ERR_FAILED` | `BASE` points to a private address such as `localhost`; set it to `https://<DEMO_DOMAIN>` |
 | The frontend gets CORS errors | `CORS_ORIGIN` must be exactly the frontend's origin, with `https://` and no trailing slash |
 | `backend` exits at start | Its log names the missing or invalid variable (`Invalid environment`) or the failed migration |

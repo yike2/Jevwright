@@ -47,6 +47,20 @@ describe("deploy files", () => {
     expect(read("Caddyfile")).toMatch(/^\{\$API_DOMAIN\} \{\n\treverse_proxy backend:4000\n\}$/m);
   });
 
+  it("serves every domain over plain HTTP behind the server's edge proxy, which owns ports 80 and 443", () => {
+    const compose = read("compose.yaml");
+    const caddy = /^ {2}caddy:\n([\s\S]*?)\n\n/m.exec(compose)?.[1] ?? "";
+
+    expect(caddy).toContain("image: caddy:");
+    expect(caddy).not.toMatch(/^\s+ports:/m);
+    for (const domain of ["API_DOMAIN", "DEMO_DOMAIN", "APP_DOMAIN", "PREVIEW_APP_DOMAIN", "PREVIEW_API_DOMAIN"]) {
+      expect(caddy).toMatch(new RegExp(`^ {6}${domain}: http://\\$\\{${domain}:\\?`, "m"));
+    }
+    expect(caddy).toMatch(/^ {6}proxy:\n {8}aliases: \[jevwright-caddy\]$/m);
+    expect(compose).toMatch(/^ {2}proxy:\n {4}external: true\n {4}name: vps-edge$/m);
+    expect(read("Caddyfile")).toMatch(/^\{\n\tservers \{\n\t\ttrusted_proxies static private_ranges\n\t\}\n\}$/m);
+  });
+
   it("serves the Demo App on DEMO_DOMAIN like serveDemoApp: extras, the build, and index.html for client routes", () => {
     const caddyfile = read("demo-app.Caddyfile");
     const demo = /^\{\$DEMO_DOMAIN\} \{\n([\s\S]*?)^\}$/m.exec(caddyfile)?.[1] ?? "";
@@ -56,7 +70,7 @@ describe("deploy files", () => {
     const compose = read("compose.yaml");
     expect(compose).toContain("./src/tests/benchmark/demo-app/site:/srv/demo/site:ro");
     expect(compose).toContain("./src/tests/benchmark/demo-app/extras:/srv/demo/extras:ro");
-    expect(compose).toMatch(/DEMO_DOMAIN: \$\{DEMO_DOMAIN:\?/);
+    expect(compose).toMatch(/DEMO_DOMAIN: http:\/\/\$\{DEMO_DOMAIN:\?/);
   });
 
   it("gives every deployed backend a public Demo App as the Quick Start project's BASE", () => {
