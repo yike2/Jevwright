@@ -1,5 +1,6 @@
 # Production on the VPS (backend.md 1.9, docs/deploy/backend-prod.md): the backend, its browser container, the
-# frontend, Postgres, and Caddy for HTTPS, which also serves the benchmark Demo App.
+# frontend, Postgres, and Caddy, which also serves the benchmark Demo App. HTTPS and ports 80 and 443 belong to the
+# server's edge proxy, which forwards our domains to Caddy over the network vps-edge.
 #   docker network create jevwright-edge   # once
 #   cp .env.example .env                   # fill in the Deploy section
 #   for service in browser backend frontend; do docker compose build "$service"; done   # one image at a time
@@ -85,16 +86,15 @@ services:
     image: caddy:2.11.2-alpine
     restart: unless-stopped
     depends_on: [backend, frontend]
+    # The server's edge proxy owns ports 80 and 443 and every certificate; it forwards our domains here over the
+    # vps-edge network (docs/deploy/backend-prod.md 4.1). The http:// prefix makes Caddy serve each site over plain
+    # HTTP on port 80, with no certificate, and leaves the Caddyfiles as they are.
     environment:
-      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
-      DEMO_DOMAIN: ${DEMO_DOMAIN:?set DEMO_DOMAIN in .env}
-      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in .env}
-      PREVIEW_APP_DOMAIN: ${PREVIEW_APP_DOMAIN:?set PREVIEW_APP_DOMAIN in .env}
-      PREVIEW_API_DOMAIN: ${PREVIEW_API_DOMAIN:?set PREVIEW_API_DOMAIN in .env}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      API_DOMAIN: http://${API_DOMAIN:?set API_DOMAIN in .env}
+      DEMO_DOMAIN: http://${DEMO_DOMAIN:?set DEMO_DOMAIN in .env}
+      APP_DOMAIN: http://${APP_DOMAIN:?set APP_DOMAIN in .env}
+      PREVIEW_APP_DOMAIN: http://${PREVIEW_APP_DOMAIN:?set PREVIEW_APP_DOMAIN in .env}
+      PREVIEW_API_DOMAIN: http://${PREVIEW_API_DOMAIN:?set PREVIEW_API_DOMAIN in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./demo-app.Caddyfile:/etc/caddy/demo-app.Caddyfile:ro
@@ -103,7 +103,11 @@ services:
       - ./src/tests/benchmark/demo-app/extras:/srv/demo/extras:ro
       - caddy-data:/data
       - caddy-config:/config
-    networks: [web, edge]
+    networks:
+      web:
+      edge:
+      proxy:
+        aliases: [jevwright-caddy]
 
 volumes:
   postgres-data:
@@ -120,3 +124,7 @@ networks:
   edge:
     external: true
     name: jevwright-edge
+  # The server's edge proxy reaches Caddy here, as jevwright-caddy.
+  proxy:
+    external: true
+    name: vps-edge

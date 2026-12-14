@@ -1,5 +1,13 @@
-# HTTPS for the backend (backend.md 1.9); Caddy gets and renews the certificate for API_DOMAIN.
-# reverse_proxy also carries Live Progress's WebSocket upgrades. No access log is written, since Run File
+# Behind the server's edge proxy, which holds the certificates (docs/deploy/backend-prod.md 4.1): compose gives each
+# domain an http:// prefix, so every site here is plain HTTP on port 80. The edge proxy's X-Forwarded-* headers are
+# trusted, so the backend and frontend still see https and the visitor's address.
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+# The backend (backend.md 1.9). reverse_proxy also carries Live Progress's WebSocket upgrades. No access log is written, since Run File
 # and Live Progress URLs carry the login token as ?token= (backend.md 1.2).
 {$API_DOMAIN} {
 	reverse_proxy backend:4000
